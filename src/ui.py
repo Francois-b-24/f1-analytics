@@ -19,20 +19,37 @@ logger = logging.getLogger("f1_analytics.ui")
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def _get_event_schedule(annee: int) -> list[str]:
-    """Noms des Grands Prix d'une saison, dans l'ordre du calendrier.
+def _calendrier(annee: int) -> list[dict]:
+    """Courses d'une saison, gardées 24 h : le calendrier ne bouge pas.
 
-    Le cache de 24 h évite de réinterroger OpenF1 à chaque interaction : le
-    calendrier d'une saison ne bouge pas.
+    Laisse passer l'erreur à dessein : Streamlit ne met pas en cache un appel
+    qui lève. Rattrapée ici, une panne de quelques secondes laisserait un
+    calendrier vide à tous les visiteurs pour la journée.
     """
     from . import openf1
+    return openf1.courses(annee)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _calendrier_ou_vide(annee: int) -> list[dict]:
+    """Comme `_calendrier`, mais vide en cas de panne, pendant 60 s au plus.
+
+    Ce court délai évite de relancer à chaque interaction un appel en échec,
+    qui peut bloquer la page plusieurs secondes.
+    """
     try:
-        return [openf1.nom_grand_prix(c) for c in openf1.courses(annee)]
-    except Exception:
+        return _calendrier(annee)
+    except Exception as exc:  # noqa: BLE001 — un échec ne doit jamais casser la page
+        logger.warning("Calendrier %s indisponible : %s", annee, exc)
         return []
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
+def _get_event_schedule(annee: int) -> list[str]:
+    """Noms des Grands Prix d'une saison, dans l'ordre du calendrier."""
+    from . import openf1
+    return [openf1.nom_grand_prix(c) for c in _calendrier_ou_vide(annee)]
+
+
 def _last_completed_event(annee: int) -> str | None:
     """Dernier Grand Prix dont la course a déjà eu lieu.
 
@@ -40,10 +57,7 @@ def _last_completed_event(annee: int) -> str | None:
     Les dates OpenF1 sont tz-aware : la comparaison se fait en UTC.
     """
     from . import openf1
-    try:
-        courses = openf1.courses(annee)
-    except Exception:
-        return None
+    courses = _calendrier_ou_vide(annee)
     if not courses:
         return None
 
