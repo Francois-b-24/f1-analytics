@@ -4,6 +4,14 @@
 
 Application **Streamlit** basée sur **[OpenF1](https://openf1.org)** pour explorer interactivement les données d'un week-end de Grand Prix : chronos, télémétrie, pneus & stratégies, météo, arrêts aux stands, classements, cartographie circuit, secteurs.
 
+## 📸 Aperçu
+
+| Accueil | Positions tour par tour |
+|---|---|
+| ![Accueil : résumé de la session et meilleur tour](docs/screenshots/accueil.png) | ![Évolution des positions des 22 pilotes](docs/screenshots/positions.png) |
+| **Temps au tour** | **Énergie & 2026 (estimations)** |
+| ![Évolution des temps au tour d'un pilote](docs/screenshots/temps-au-tour.png) | ![Vitesse sur un tour et seuils de déploiement 2026](docs/screenshots/energie.png) |
+
 ---
 
 ## 🚀 Fonctionnalités
@@ -94,8 +102,8 @@ est présenté comme une estimation, sans vérité terrain pour le valider.
 
 ```
 f1-analytics/
-├─ streamlit_app.py              # Routeur : navigation explicite + sélecteur de session
-├─ Home.py                       # Accueil (overview + KPIs) ; délègue au routeur si lancé seul
+├─ streamlit_app.py              # Point d'entrée (équivalent à Home.py)
+├─ Home.py                       # Point d'entrée (équivalent à streamlit_app.py)
 ├─ src/                          # Modules internes
 │  ├─ config.py                  # Setup pages, logging, Sentry, thème
 │  ├─ navigation.py              # Déclaration des pages et des sections de la sidebar
@@ -105,6 +113,8 @@ f1-analytics/
 │  ├─ ui.py                      # Sélecteur de session global, préambule de page, sélecteurs pilotes
 │  ├─ analytics.py               # Calculs (dégradation, delta, secteurs, proxys énergie)
 │  ├─ theme.py                   # Palette validée + template Plotly (source de vérité couleurs)
+│  ├─ accueil.py                 # Rendu de la page d'accueil
+│  ├─ routeur.py                 # Montage de la navigation, appelé par les deux points d'entrée
 │  └─ utils.py                   # Helpers (formatage timedelta, secs)
 ├─ pages/                        # Pages Streamlit (multi-page app)
 │  ├─ 1_Chronos_&_Télémetries.py
@@ -117,7 +127,8 @@ f1-analytics/
 │  ├─ 8_Exports_de_donnees.py
 │  ├─ 9_Secteurs.py
 │  └─ 10_Energie_&_2026.py
-├─ tests/                        # pytest (analytics, figures, utils, rendu des pages, smoke)
+├─ tests/                        # pytest (calculs, figures, rendu des pages, visites simultanées, smoke)
+├─ docs/screenshots/             # Captures du README
 ├─ probe-action/                 # GitHub Action keep-alive (Puppeteer)
 ├─ .github/workflows/            # CI + probe
 ├─ .streamlit/config.toml        # Conf Streamlit (theme, logger, server)
@@ -132,13 +143,13 @@ f1-analytics/
 ## ⚙️ Développement local
 
 ### Prérequis
-- Python 3.11 (minimum 3.10)
+- Python 3.11 ou 3.13 (les deux versions testées par la CI ; minimum 3.10)
 - [uv](https://github.com/astral-sh/uv) recommandé (ou pip)
 
 ### Installation
 
 ```bash
-git clone https://github.com/<ton-utilisateur>/f1-analytics.git
+git clone https://github.com/Francois-b-24/f1-analytics.git
 cd f1-analytics
 
 # Avec uv (recommandé)
@@ -168,7 +179,7 @@ pytest tests/ -v
 L'app est déployée sur [share.streamlit.io](https://share.streamlit.io). Streamlit Cloud lit :
 
 - **`requirements.txt`** — versions épinglées (clé pour éviter les régressions amont)
-- **`runtime.txt`** — `python-3.11`
+- **`runtime.txt`** — `python-3.13` (indicatif : Streamlit Cloud ne le garantit pas)
 - **`.streamlit/config.toml`** — theme + logger + server config
 - **Secrets** (panel Streamlit Cloud → Settings → Secrets) :
   ```toml
@@ -239,7 +250,7 @@ inaperçue.
 | Symptôme | Cause probable | Solution |
 |---|---|---|
 | « Session indisponible » sur prod | Session non encore disputée ou résultats non publiés | Choisir une saison antérieure ou un GP terminé |
-| Crash silencieux après quelques chargements | OOM Streamlit Cloud (≈1 GB) | `max_entries=4` sur `chargement_session` borne la conso. Redémarrer l'app via le panel. |
+| Crash silencieux après quelques chargements | OOM Streamlit Cloud (≈1 GB) | `max_entries=2` sur `_chargement_dataframes` borne la conso. Redémarrer l'app via le panel. |
 | Télémétrie partielle (quelques pilotes manquants) | Quota OpenF1 atteint (HTTP 429) | Normal : le client réessaie automatiquement. Recharger la session si besoin. |
 | Calendrier vide dans le sélecteur | OpenF1 temporairement indisponible | Réessayer dans quelques minutes |
 | `ImportError` sur sentry_sdk | Pas dans `requirements.txt` | Vérifier que la dépendance est bien listée et redéployer |
@@ -252,24 +263,41 @@ inaperçue.
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) exécute à chaque push/PR :
 - `ruff check` (**bloquant**)
-- `pytest tests/`
-- Smoke import de `Home.py`
+- `pytest tests/` sous Python 3.11 et 3.13, y compris le rendu des dix pages et des deux points d'entrée
 
-Les tests d'`analytics`, de `figures` et d'`utils` sont entièrement hors-ligne
-(fixtures synthétiques) ; seul `test_data_smoke.py` requiert le réseau et se
+Les tests sont hors-ligne (fixtures synthétiques), y compris celui des visites
+simultanées ; seul `test_data_smoke.py` requiert le réseau et se
 marque `xfail` si OpenF1 est indisponible.
 
 ---
 
 ## 🧰 Stack
 
-- **Python 3.11** (minimum 3.10)
+- **Python 3.11 et 3.13** (minimum 3.10)
 - **Streamlit 1.50** — UI
 - **OpenF1** — source des données de session (tours, télémétrie, météo, pneus)
 - **FastF1 3.8.3** — uniquement pour Ergast (classements championnat)
 - **Pandas 2.3 / NumPy 2.2** — manipulation
 - **Plotly 6 / Matplotlib 3.9** — visualisations
 - **Sentry SDK** — observabilité
+
+---
+
+## 📄 Licence et données
+
+Le **code** est publié sous [licence MIT](LICENSE). Elle ne couvre **pas les données**,
+qui restent soumises aux conditions de leurs sources :
+
+| Source | Utilisée pour | Conditions |
+|---|---|---|
+| [OpenF1](https://openf1.org) | Sessions, tours, télémétrie, météo, pneus | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), usage non commercial |
+| [Jolpica-F1](https://github.com/jolpica/jolpica-f1/blob/main/TERMS.md) (API Ergast, via FastF1) | Classements des championnats | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), usage non commercial |
+
+Les fichiers CSV exportés et les captures ci-dessus contiennent ces données : les
+citer et les partager dans les mêmes conditions. Le dépôt ne redistribue aucun jeu de données.
+
+Projet personnel non officiel, sans lien avec les sociétés du groupe Formula 1. Les
+marques liées à la F1 appartiennent à Formula One Licensing B.V.
 
 ---
 
