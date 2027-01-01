@@ -58,7 +58,7 @@ src/adaptateurs.py  Conversion OpenF1 → DataFrames (fonctions pures, testables
       ↓
 src/data.py         chargement_session(), classements, figures matplotlib
       ↓
-pages/*.py          Consomment le dict, ne connaissent pas la source
+vues/*.py           Consomment le dict, ne connaissent pas la source
 ```
 
 `src/analytics.py` ne dépend ni de Streamlit ni du réseau : pandas/numpy
@@ -183,7 +183,7 @@ d'exception. `git status` ne doit pas montrer `uv.lock`.
 ## Contraintes Streamlit
 
 - `st.set_page_config()` doit précéder tout autre appel `st.*` : d'où
-  l'ignorance de `E402` sur `Home.py` et `pages/*.py` dans `pyproject.toml`.
+  l'ignorance de `E402` sur `Home.py` et `vues/*.py` dans `pyproject.toml`.
 - Chaque page appelle `selections_courantes(required=True)` (`src/ui.py`), qui
   arrête la page si aucune session n'est chargée.
 - Le contenu d'un `st.dataframe` est rendu en canvas : `inner_text` ne le voit

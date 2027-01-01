@@ -116,7 +116,7 @@ f1-analytics/
 │  ├─ accueil.py                 # Rendu de la page d'accueil
 │  ├─ routeur.py                 # Montage de la navigation, appelé par les deux points d'entrée
 │  └─ utils.py                   # Helpers (formatage timedelta, secs)
-├─ pages/                        # Pages Streamlit (multi-page app)
+├─ vues/                         # Pages de l'app (ne pas nommer « pages/ », voir src/navigation.py)
 │  ├─ 1_Chronos_&_Télémetries.py
 │  ├─ 2_Performances.py
 │  ├─ 3_Pneus_&_strategies.py

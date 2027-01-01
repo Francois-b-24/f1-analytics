@@ -18,6 +18,14 @@ pages sont ancrées sur ``__file__`` (donc sur la racine du projet) et non sur
 le répertoire du script lancé ni sur le répertoire courant. L'application
 expose ainsi les mêmes dix pages quel que soit le fichier d'entrée configuré.
 
+Pourquoi le dossier s'appelle ``vues/`` et non ``pages/``
+--------------------------------------------------------
+``pages/`` est un nom réservé : s'il est voisin du point d'entrée, Streamlit
+exécute directement le fichier demandé par l'URL tant qu'aucun visiteur n'a
+déclenché ``st.navigation``. Après un redémarrage, un lien direct comme
+``/Meteo`` contournait donc le routeur et affichait « Aucune session chargée ».
+Les URL ne changent pas : elles viennent du nom des fichiers.
+
 Les chemins sont absolus de façon délibérée : ``st.Page`` résout les chemins
 relatifs depuis le fichier d'entrée, pas depuis le module qui les déclare — un
 point d'entrée situé ailleurs lèverait « Unable to create Page ».
@@ -29,7 +37,7 @@ from pathlib import Path
 import streamlit as st
 
 _RACINE = Path(__file__).resolve().parent.parent
-_PAGES = _RACINE / "pages"
+_PAGES = _RACINE / "vues"
 
 # (fichier, libellé, icône). L'ordre fixe celui de la barre latérale et
 # reprend la numérotation historique des fichiers.

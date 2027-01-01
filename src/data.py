@@ -600,6 +600,19 @@ def figure_positions_par_tour(tours: pd.DataFrame, pilotes=None):
     return fig
 
 
+def _cadrer_trace(ax, x: np.ndarray, y: np.ndarray) -> None:
+    """Cadre le circuit en laissant la place de l'épaisseur du trait.
+
+    Des limites posées au ras des points coupaient la piste aux extrémités. La
+    marge est commune aux deux axes, donc suffisante aussi pour un circuit
+    très allongé, où une marge proportionnelle à chaque axe serait trop fine.
+    """
+    marge = 0.04 * max(np.ptp(x), np.ptp(y))
+    ax.set_xlim(x.min() - marge, x.max() + marge)
+    ax.set_ylim(y.min() - marge, y.max() + marge)
+    ax.set_aspect('equal')
+
+
 @_safe_figure
 def figure_carte_vitesse(tel: pd.DataFrame,
                          cmap=mpl.cm.plasma,
@@ -655,9 +668,7 @@ def figure_carte_vitesse(tel: pd.DataFrame,
     lc = LineCollection(segments, cmap=cmap, norm=norm, linewidth=linewidth_speed)
     lc.set_array(speed)
     ax.add_collection(lc)
-    ax.set_xlim(x.min(), x.max())
-    ax.set_ylim(y.min(), y.max())
-    ax.set_aspect('equal')
+    _cadrer_trace(ax, x, y)
 
     if show_colorbar:
         cbaxes = fig.add_axes([0.25, 0.05, 0.5, 0.04])
@@ -709,9 +720,7 @@ def figure_carte_rapports(tel: pd.DataFrame,
     lc = LineCollection(segments, norm=plt.Normalize(1, cmap.N + 1), cmap=cmap, linewidth=linewidth_gears)
     lc.set_array(gear)
     ax.add_collection(lc)
-    ax.set_xlim(x.min(), x.max())
-    ax.set_ylim(y.min(), y.max())
-    ax.set_aspect('equal')
+    _cadrer_trace(ax, x, y)
     ax.axis('off')
 
     if show_colorbar:

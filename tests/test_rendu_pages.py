@@ -65,7 +65,7 @@ def test_page_rend_sans_exception(fichier, sans_reseau):
     C'est le test qui aurait vu les dix onglets cassés : `lien_accueil()`
     levait `StreamlitPageNotFoundError` à chaque rendu d'état vide.
     """
-    app = AppTest.from_file(str(RACINE / "pages" / fichier), default_timeout=DELAI)
+    app = AppTest.from_file(str(RACINE / "vues" / fichier), default_timeout=DELAI)
     app.run()
     assert not app.exception, [e.value for e in app.exception]
 
@@ -96,7 +96,7 @@ def test_page_ne_sollicite_pas_le_reseau_sans_session(fichier, sans_reseau):
     pages. Un chargement de session non sollicité coûte sept requêtes et
     mord sur le quota (HTTP 429) — pour tout le monde, y compris nous.
     """
-    app = AppTest.from_file(str(RACINE / "pages" / fichier), default_timeout=DELAI)
+    app = AppTest.from_file(str(RACINE / "vues" / fichier), default_timeout=DELAI)
     app.run()
     assert sans_reseau == [], f"Appels réseau non sollicités : {sans_reseau}"
 
@@ -237,7 +237,7 @@ def test_page_rend_avec_session_chargee(fichier, session_chargee):
     Plotly, figures matplotlib, agrégations. Sans session, les pages
     s'arrêtent sur leur état vide et ne prouvent presque rien.
     """
-    app = AppTest.from_file(str(RACINE / "pages" / fichier), default_timeout=DELAI)
+    app = AppTest.from_file(str(RACINE / "vues" / fichier), default_timeout=DELAI)
     for cle, valeur in _etat_session_chargee().items():
         app.session_state[cle] = valeur
     app.run()

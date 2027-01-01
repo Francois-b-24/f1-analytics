@@ -5,12 +5,12 @@ vide et dix onglets inatteignables. Le code était pourtant sain — lint, tests
 CI tous verts. La cause était le réglage « Main file path » de Streamlit Cloud,
 qui pointait sur `streamlit_app.py`, fichier supprimé du dépôt entre-temps.
 
-Streamlit démarre sans erreur dans ce cas : la découverte des pages est
-implicite et exige seulement que `pages/` soit adjacent au fichier d'entrée.
-Quand ce n'est pas le cas, l'app tourne, mais sans aucune page.
+Streamlit démarre sans erreur dans ce cas : l'app tourne, mais sans aucune
+page. Les pages sont depuis déclarées par le routeur et vivent dans `vues/` ;
+`tests/test_liens_directs.py` explique pourquoi pas dans `pages/`.
 
 Ces tests vérifient donc ce qu'aucun test ne couvrait : que tout point d'entrée
-supporté existe à la racine, à côté de `pages/`, et que les dix pages restent
+supporté existe à la racine, et que les dix pages restent
 découvrables. Ils sont hors ligne — aucun appel réseau.
 """
 import re
@@ -62,16 +62,6 @@ def test_point_entree_existe_a_la_racine(nom):
     )
 
 
-@pytest.mark.parametrize("nom", POINTS_ENTREE)
-def test_pages_adjacentes_au_point_entree(nom):
-    """`pages/` est adjacent au point d'entrée — condition de la découverte."""
-    dossier = (RACINE / nom).parent / "pages"
-    assert dossier.is_dir(), (
-        f"pages/ n'est pas à côté de {nom} : la navigation implicite de "
-        f"Streamlit ne trouverait aucune page."
-    )
-
-
 def test_les_pages_sur_disque_correspondent_a_la_declaration():
     """Autant de pages sur disque que d'entrées déclarées.
 
@@ -81,7 +71,7 @@ def test_les_pages_sur_disque_correspondent_a_la_declaration():
     """
     from src.navigation import _DECLARATION
 
-    pages = sorted(p.name for p in (RACINE / "pages").glob("*.py"))
+    pages = sorted(p.name for p in (RACINE / "vues").glob("*.py"))
     assert len(pages) == len(_DECLARATION), (
         f"{len(pages)} page(s) sur disque pour {len(_DECLARATION)} déclarée(s). "
         f"Sur disque : {pages}"
@@ -164,11 +154,11 @@ def test_navigation_ancre_les_chemins_sur_la_racine():
 
 
 def test_toutes_les_pages_sont_declarees():
-    """Chaque fichier de pages/ figure dans la déclaration du routeur."""
+    """Chaque fichier de vues/ figure dans la déclaration du routeur."""
     from src.navigation import _DECLARATION
 
     declares = {nom for nom, _, _ in _DECLARATION}
-    sur_disque = {p.name for p in (RACINE / "pages").glob("*.py")}
+    sur_disque = {p.name for p in (RACINE / "vues").glob("*.py")}
     manquants = sur_disque - declares
     assert not manquants, f"Pages non déclarées dans le routeur : {manquants}"
 
@@ -185,10 +175,10 @@ def test_aucune_page_declaree_ne_manque_sur_disque():
 
     manquants = [
         nom for nom, _, _ in _DECLARATION
-        if not (RACINE / "pages" / nom).is_file()
+        if not (RACINE / "vues" / nom).is_file()
     ]
     assert not manquants, (
-        f"Déclarées mais absentes de pages/ : {manquants}. Ces onglets "
+        f"Déclarées mais absentes de vues/ : {manquants}. Ces onglets "
         f"disparaîtraient de la navigation sans erreur."
     )
 
@@ -243,7 +233,7 @@ def test_aucune_cle_de_widget_dupliquee():
     doublons: list[str] = []
 
     fichiers = [RACINE / "Home.py", RACINE / "streamlit_app.py",
-                *sorted((RACINE / "pages").glob("*.py")),
+                *sorted((RACINE / "vues").glob("*.py")),
                 *sorted((RACINE / "src").glob("*.py"))]
     for chemin in fichiers:
         for cle in motif.findall(chemin.read_text(encoding="utf-8")):
@@ -265,7 +255,7 @@ def test_aucun_page_link_par_chemin():
     `src/navigation.py` est exclu : il porte le repli documenté.
     """
     fautifs = []
-    for chemin in [RACINE / "Home.py", *(RACINE / "pages").glob("*.py"),
+    for chemin in [RACINE / "Home.py", *(RACINE / "vues").glob("*.py"),
                    *(RACINE / "src").glob("*.py")]:
         if chemin.name == "navigation.py":
             continue
