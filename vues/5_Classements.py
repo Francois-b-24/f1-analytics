@@ -29,6 +29,16 @@ with t1:
     else:
         st.info("Classement indisponible pour cette session.")
 
+
+def _signaler_secours(classement) -> None:
+    """Prévient quand le classement ne vient pas de la source habituelle."""
+    if classement.attrs.get("source"):
+        st.caption(
+            f"Source de secours : {classement.attrs['source']}. Le classement habituel "
+            "est indisponible ; un léger écart avec les totaux officiels reste possible."
+        )
+
+
 with t2:
     ctab1, ctab2 = st.tabs(["Pilotes", "Constructeurs"])
     with ctab1:
@@ -37,6 +47,7 @@ with t2:
             standings = calcul_classement_pilote(annee, grand_prix)
         if not standings.empty:
             st.write(standings.to_html(escape=False, index=False), unsafe_allow_html=True)
+            _signaler_secours(standings)
         else:
             st.info("Classement pilotes indisponible (données incomplètes ou accès réseau).")
     with ctab2:
@@ -45,5 +56,6 @@ with t2:
             cstand = calcul_classement_constructeur(annee, grand_prix)
         if not cstand.empty:
             st.write(cstand.to_html(escape=False, index=False), unsafe_allow_html=True)
+            _signaler_secours(cstand)
         else:
             st.info("Classement constructeurs indisponible (données incomplètes ou accès réseau).")
