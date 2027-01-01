@@ -126,7 +126,7 @@ def test_aucune_page_nappelle_st_pyplot_directement():
     racine = Path(__file__).resolve().parent.parent
     fautives = [
         chemin.name
-        for chemin in racine.glob("pages/*.py")
+        for chemin in racine.glob("vues/*.py")
         if "st.pyplot(" in chemin.read_text(encoding="utf-8")
     ]
 
