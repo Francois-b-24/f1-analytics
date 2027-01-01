@@ -309,6 +309,22 @@ def resultats(session_key: int) -> list[dict]:
     return _get("session_result", session_key=session_key)
 
 
+def championnat_pilotes(session_key: int) -> list[dict]:
+    """Totaux du championnat pilotes avant et après une course, sprints inclus."""
+    return _get("championship_drivers", session_key=session_key)
+
+
+def championnat_ecuries(session_key: int) -> list[dict]:
+    """Totaux du championnat constructeurs avant et après une course."""
+    return _get("championship_teams", session_key=session_key)
+
+
+def fiches_pilote(numero: int, session_key_max: int) -> list[dict]:
+    """Fiches d'un numéro jusqu'à une session donnée, la plus récente en dernier."""
+    fiches = _get("drivers", driver_number=numero, **{"session_key<": session_key_max})
+    return sorted(fiches, key=lambda f: f.get("session_key") or 0)
+
+
 def positions(session_key: int) -> list[dict]:
     """Positions horodatées, pour suivre l'évolution de la course."""
     return _get("position", session_key=session_key)

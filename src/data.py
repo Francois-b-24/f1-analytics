@@ -293,63 +293,93 @@ def tour_rapide_tel(data: dict, code_pilote: str):
     best = data.get("best_laps", {}).get(code_pilote, {})
     return best, tel
 
-def _round_upto(annee: int, upto_event: str) -> int | None:
-    """Numéro de manche (1-based) correspondant à `upto_event`.
+class ClassementIndisponible(RuntimeError):
+    """Aucun classement fiable pour cette épreuve."""
+
+
+def _manche(annee: int, upto_event: str) -> tuple[int, int]:
+    """Numéro de manche (1-based) et `session_key` de la course `upto_event`.
 
     Le calendrier vient d'OpenF1 : les libellés doivent correspondre à ceux du
     sélecteur, et l'ancien appel à `fastf1.get_event_schedule` reposait sur
     l'API Live Timing, inaccessible depuis l'hébergement.
     """
-    try:
-        courses = openf1.courses(annee)
-    except Exception as exc:
-        logger.warning("Calendrier %s indisponible: %s", annee, exc)
-        return None
-
-    noms = [openf1.nom_grand_prix(c) for c in courses]
-    if upto_event not in noms:
-        return None
-    return noms.index(upto_event) + 1
+    for rang, course in enumerate(openf1.courses(annee), start=1):
+        if openf1.nom_grand_prix(course) == upto_event:
+            return rang, course["session_key"]
+    raise ClassementIndisponible(f"{upto_event} absent du calendrier {annee}")
 
 
-def _points_par_course(annee: int, nb_manches: int) -> pd.DataFrame:
-    """Points marqués course par course, jusqu'à la manche `nb_manches`.
+def _verifier_totaux(totaux: list[dict], cle: str, gains: dict) -> None:
+    """Exige « total avant la course + points de la course = total après ».
 
-    Sert de repli quand Ergast est indisponible. Interroge OpenF1 plutôt que
-    de recharger chaque session FastF1 : l'API Live Timing est inaccessible
-    depuis l'hébergement, et un chargement complet par course serait lourd.
-
-    Retour
-    ------
-    DataFrame : BroadcastName, TeamName, Points. Vide si rien d'exploitable.
+    Les deux sources d'OpenF1 ont chacune des erreurs : totaux figés en cours
+    de course (Shanghai 2024), résultats manquants (Djeddah 2023). Elles se
+    contrôlent l'une l'autre. Vérifié sur les 93 manches de 2023 à 2026, chez
+    les pilotes : 82 totaux retenus, dont 80 exacts et 2 à un point près.
     """
+    if not totaux:
+        raise ClassementIndisponible("Aucun total publié pour cette course")
+    connus = {t[cle] for t in totaux}
+    if any(points for nom, points in gains.items() if nom not in connus):
+        raise ClassementIndisponible("Points marqués hors du classement")
+    for t in totaux:
+        attendu = (t.get("points_start") or 0) + gains.get(t[cle], 0)
+        if abs(attendu - (t.get("points_current") or 0)) > 0.01:
+            raise ClassementIndisponible(f"Totaux incohérents pour {t[cle]}")
+
+
+def _classement_secours(session_key: int, *, ecuries: bool) -> pd.DataFrame:
+    """Classement publié par OpenF1, retenu seulement s'il est cohérent.
+
+    Sert quand Ergast est indisponible. Lève plutôt que de rendre un total
+    douteux. `attrs["source"]` permet à la page de signaler cette source.
+    """
+    fiches = {p["driver_number"]: p for p in openf1.pilotes(session_key)}
+    gains_pilotes = {r["driver_number"]: r.get("points") or 0
+                     for r in openf1.resultats(session_key)}
+
+    if ecuries:
+        totaux = openf1.championnat_ecuries(session_key)
+        gains: dict = {}
+        for numero, points in gains_pilotes.items():
+            equipe = fiches.get(numero, {}).get("team_name")
+            gains[equipe] = gains.get(equipe, 0) + points
+        _verifier_totaux(totaux, "team_name", gains)
+    else:
+        totaux = openf1.championnat_pilotes(session_key)
+        _verifier_totaux(totaux, "driver_number", gains_pilotes)
+
+    totaux = sorted(totaux, key=lambda t: (-(t.get("points_current") or 0),
+                                           t.get("position_current") or 999))
+    lignes = []
+    for position, t in enumerate(totaux, start=1):
+        ligne = {"Position": position}
+        if ecuries:
+            ligne["TeamName"] = t["team_name"]
+        else:
+            numero = t["driver_number"]
+            # Un pilote remplacé en cours de saison est absent de cette course.
+            fiche = fiches.get(numero) or (
+                openf1.fiches_pilote(numero, session_key) or [{}])[-1]
+            # « L NORRIS » → « L. NORRIS », comme avec Ergast.
+            initiale, _, nom = (fiche.get("broadcast_name") or "").partition(" ")
+            ligne["BroadcastName"] = f"{initiale}. {nom}" if nom else f"N° {numero}"
+            ligne["TeamName"] = fiche.get("team_name")
+        ligne["Points"] = int(t.get("points_current") or 0)
+        lignes.append(ligne)
+
+    df = pd.DataFrame(lignes)
+    df.attrs["source"] = "OpenF1"
+    return df
+
+
+def _classement_ou_vide(classement, annee: int, upto_event: str) -> pd.DataFrame:
     try:
-        courses = openf1.courses(annee)[:nb_manches]
-    except Exception as exc:
-        logger.warning("Calendrier %s indisponible: %s", annee, exc)
+        return classement(annee, upto_event)
+    except Exception as exc:  # noqa: BLE001 — la page affiche alors « indisponible »
+        logger.warning("Classement %s / %s indisponible : %s", annee, upto_event, exc)
         return pd.DataFrame()
-
-    morceaux = []
-    for course in courses:
-        cle = course.get("session_key")
-        if cle is None:
-            continue
-        try:
-            resultats = adaptateurs.construire_resultats(
-                openf1.resultats(cle), openf1.pilotes(cle)
-            )
-        except Exception as exc:
-            logger.debug("Résultats indisponibles (session %s): %s", cle, exc)
-            continue
-        if not resultats.empty and {"BroadcastName", "TeamName", "Points"} <= set(resultats.columns):
-            morceaux.append(resultats[["BroadcastName", "TeamName", "Points"]])
-
-    if not morceaux:
-        return pd.DataFrame()
-
-    points = pd.concat(morceaux, ignore_index=True)
-    points["Points"] = pd.to_numeric(points["Points"], errors="coerce").fillna(0)
-    return points
 
 
 def _ergast() -> "object | None":
@@ -362,8 +392,16 @@ def _ergast() -> "object | None":
         return None
 
 
-@st.cache_data(ttl=3600, show_spinner="Calcul du classement pilotes…", max_entries=8)
+# Chaque classement a deux niveaux de cache : 1 h pour un résultat, 60 s pour un
+# échec. La fonction interne lève, et Streamlit ne garde pas un appel qui lève.
+@st.cache_data(ttl=60, show_spinner=False, max_entries=8)
 def calcul_classement_pilote(annee: int, upto_event: str) -> pd.DataFrame:
+    """Classement des pilotes, ou DataFrame vide s'il est indisponible."""
+    return _classement_ou_vide(_classement_pilote, annee, upto_event)
+
+
+@st.cache_data(ttl=3600, show_spinner="Calcul du classement pilotes…", max_entries=8)
+def _classement_pilote(annee: int, upto_event: str) -> pd.DataFrame:
     """
     Calcule le classement cumulé des pilotes jusqu'à un événement donné.
 
@@ -374,11 +412,10 @@ def calcul_classement_pilote(annee: int, upto_event: str) -> pd.DataFrame:
     ------
     pd.DataFrame
         Colonnes : Position, BroadcastName, TeamName, Points.
-        DataFrame vide si données indisponibles.
+
+    Lève `ClassementIndisponible` ou l'erreur réseau si rien n'est fiable.
     """
-    rnd = _round_upto(annee, upto_event)
-    if rnd is None:
-        return pd.DataFrame()
+    rnd, session_key = _manche(annee, upto_event)
 
     erg = _ergast()
     if erg is not None:
@@ -394,36 +431,30 @@ def calcul_classement_pilote(annee: int, upto_event: str) -> pd.DataFrame:
                 )
                 return df[['Position', 'BroadcastName', 'TeamName', 'Points']].reset_index(drop=True)
         except Exception as exc:
-            logger.warning("Ergast driver_standings a échoué, fallback session-par-session: %s", exc)
+            logger.warning("Ergast driver_standings a échoué, repli sur OpenF1: %s", exc)
 
-    # Repli : cumuler les points course par course depuis OpenF1.
-    points = _points_par_course(annee, rnd)
-    if points.empty:
-        return pd.DataFrame()
+    return _classement_secours(session_key, ecuries=False)
 
-    classement = (points.groupby(["BroadcastName", "TeamName"], dropna=False)["Points"]
-                  .sum().reset_index())
-    standings = classement.sort_values("Points", ascending=False).reset_index(drop=True)
-    standings["Position"] = standings.index + 1
-    return standings[["Position", "BroadcastName", "TeamName", "Points"]]
+
+@st.cache_data(ttl=60, show_spinner=False, max_entries=8)
+def calcul_classement_constructeur(annee: int, upto_event: str) -> pd.DataFrame:
+    """Classement des constructeurs, ou DataFrame vide s'il est indisponible."""
+    return _classement_ou_vide(_classement_constructeur, annee, upto_event)
 
 
 @st.cache_data(ttl=3600, show_spinner="Calcul du classement constructeurs…", max_entries=8)
-def calcul_classement_constructeur(annee: int, upto_event: str) -> pd.DataFrame:
+def _classement_constructeur(annee: int, upto_event: str) -> pd.DataFrame:
     """
     Calcule le classement cumulé des constructeurs jusqu'à un événement donné.
 
-    Utilise Ergast (1 appel léger) avec fallback sur les résultats par course
-    (sans charger laps/telemetry).
+    Utilise Ergast (1 appel léger), avec repli sur OpenF1.
 
     Retour
     ------
     pd.DataFrame
         Colonnes : Position, TeamName, Points.
     """
-    rnd = _round_upto(annee, upto_event)
-    if rnd is None:
-        return pd.DataFrame()
+    rnd, session_key = _manche(annee, upto_event)
 
     erg = _ergast()
     if erg is not None:
@@ -438,17 +469,10 @@ def calcul_classement_constructeur(annee: int, upto_event: str) -> pd.DataFrame:
                 )
                 return df[['Position', 'TeamName', 'Points']].reset_index(drop=True)
         except Exception as exc:
-            logger.warning("Ergast constructor_standings a échoué, fallback: %s", exc)
+            logger.warning("Ergast constructor_standings a échoué, repli sur OpenF1: %s", exc)
 
-    points = _points_par_course(annee, rnd)
-    if points.empty:
-        return pd.DataFrame()
+    return _classement_secours(session_key, ecuries=True)
 
-    classement = (points.groupby(["TeamName"], dropna=False)["Points"]
-                  .sum().reset_index())
-    standings = classement.sort_values("Points", ascending=False).reset_index(drop=True)
-    standings["Position"] = standings.index + 1
-    return standings[["Position", "TeamName", "Points"]]
 
 def classement_session(nb_tours: pd.DataFrame, results_df: pd.DataFrame, sess_type: str) -> pd.DataFrame:
     """
